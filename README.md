@@ -29,3 +29,13 @@ Real station names and order; historical six-car configuration reference. All lo
 ## License
 
 MIT for the original code. TfL is cited as a factual route source; no TfL artwork or data feed is bundled.
+
+## Version 2 — interactive digital twin
+
+Open `index.html` or serve the repository with `python3 -m http.server 8000`. Drag the scene to rotate; scroll to zoom. Reset camera restores the initial view. The cutaway uses a custom CPU-based 3D projection on Canvas, not Three.js, to remain dependency-free. Radar rings are illustrative, not electromagnetic models. Onboard figures are sampled (one figure per up to three people); platform figures represent individuals.
+
+The optional TfL panel requests Piccadilly line status and outbound arrivals directly from the public Unified API only when Refresh is clicked. It is independent of the simulation, may fail due to rate limits/network/CORS, and does not provide carriage occupancy. Outbound is the API direction label, not a verified match to every simulated eastbound service. No credentials are stored. Powered by TfL Open Data. See https://tfl.gov.uk/info-for/open-data-users/our-open-data.
+
+Run `npm test` for existing engine tests and `npm run experiment` for 1,000 paired synthetic experiments. See [results](docs/experiment-results.md) and [raw CSV](docs/experiment-results.csv). V2 retains the original guidance algorithm and model; accessibility, physical sensors, accurate geometry and operational safety validation are future work.
+
+To upgrade an existing repository, copy all files from this release into the existing repository folder (preserving `.git`), then `git add .`, `git commit -m "Upgrade FlowTube to V2"`, and `git push`. Existing GitHub Pages URL stays unchanged.
