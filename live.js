@@ -1,1 +1,122 @@
-(()=>{const $=id=>document.getElementById(id);let busy=false;async function get(path){let r=await fetch('https://api.tfl.gov.uk/'+path,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}$('refreshLive').onclick=async()=>{if(busy)return;busy=true;$('refreshLive').disabled=true;$('liveStatus').textContent='Fetching TfL service information…';$('liveArrivals').replaceChildren();try{let [status,arrivals]=await Promise.all([get('Line/piccadilly/Status'),get('Line/piccadilly/Arrivals')]);$('liveStatus').textContent=(status[0]?.lineStatuses?.map(x=>x.statusSeverityDescription).join(' · ')||'Status unavailable')+' · Retrieved '+new Date().toLocaleTimeString();let names=FlowEngine.stations;let rows=arrivals.filter(x=>names.some(n=>x.stationName===n+' Underground Station'||x.stationName===n)&&x.direction==='outbound').sort((a,b)=>a.timeToStation-b.timeToStation).slice(0,6);if(!rows.length)$('liveArrivals').textContent='No matching outbound predictions returned.';for(let a of rows){let d=document.createElement('div');d.textContent=`${a.stationName} · ${a.destinationName||'Destination unknown'} · ${Math.max(0,Math.ceil(a.timeToStation/60))} min (outbound feed)`;$('liveArrivals').append(d)}}catch(e){$('liveStatus').textContent='Live feed unavailable ('+e.message+'). Simulation remains fully functional.'}finally{busy=false;$('refreshLive').disabled=false}}})();
+
+(() => {
+    const $ = id => document.getElementById(id);
+
+    const API = "https://api.tfl.gov.uk/";
+    const REFRESH_INTERVAL = 30000;
+
+    let busy = false;
+    let lastSuccessfulUpdate = null;
+
+    async function get(path) {
+        const response = await fetch(API + path, {
+            signal: AbortSignal.timeout(12000)
+        });
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        return response.json();
+    }
+
+    async function refreshLiveData() {
+        if (busy) return;
+
+        busy = true;
+        $("refreshLive").disabled = true;
+
+        if (!lastSuccessfulUpdate) {
+            $("liveStatus").textContent =
+                "Connecting to TfL live network...";
+        }
+
+        try {
+            const [status, arrivals] = await Promise.all([
+                get("Line/piccadilly/Status"),
+                get("Line/piccadilly/Arrivals")
+            ]);
+
+            const stations = FlowEngine.stations;
+
+            const rows = arrivals
+                .filter(train =>
+                    stations.some(station =>
+                        train.stationName === station + " Underground Station" ||
+                        train.stationName === station
+                    ) &&
+                    /eastbound/i.test(train.platformName || "")
+                )
+                .sort((a, b) =>
+                    a.timeToStation - b.timeToStation
+                )
+                .slice(0, 8);
+
+            lastSuccessfulUpdate = new Date();
+
+            const lineStatus = status[0]?.lineStatuses
+                ?.map(item => item.statusSeverityDescription)
+                .join(" · ") || "Status unavailable";
+
+            $("liveStatus").textContent =
+                "LIVE TfL DATA · " +
+                lineStatus +
+                " · Updated " +
+                lastSuccessfulUpdate.toLocaleTimeString("en-GB");
+
+            $("liveArrivals").replaceChildren();
+
+            if (!rows.length) {
+                $("liveArrivals").textContent =
+                    "No matching eastbound arrivals.";
+            }
+
+            for (const train of rows) {
+                const row = document.createElement("div");
+
+                const minutes = Math.max(
+                    0,
+                    Math.ceil(train.timeToStation / 60)
+                );
+
+                row.textContent =
+                    `${train.stationName} · ` +
+                    `${train.destinationName || "Unknown destination"} · ` +
+                    `${minutes} min`;
+
+                $("liveArrivals").append(row);
+            }
+
+        } catch (error) {
+            $("liveStatus").textContent = lastSuccessfulUpdate
+                ? "OFFLINE · Cached predictions · Last updated " +
+                  lastSuccessfulUpdate.toLocaleTimeString("en-GB")
+                : "TfL feed unavailable · Simulation remains active";
+
+            console.warn("TfL API:", error.message);
+
+        } finally {
+            busy = false;
+            $("refreshLive").disabled = false;
+        }
+    }
+
+    $("refreshLive").onclick = refreshLiveData;
+
+    // Initial connection
+    refreshLiveData();
+
+    // Automatic refresh every 30 seconds
+    setInterval(() => {
+        if (!document.hidden) {
+            refreshLiveData();
+        }
+    }, REFRESH_INTERVAL);
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            refreshLiveData();
+        }
+    });
+
+})();
