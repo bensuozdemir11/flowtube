@@ -1,122 +1,18 @@
-
-(() => {
-    const $ = id => document.getElementById(id);
-
-    const API = "https://api.tfl.gov.uk/";
-    const REFRESH_INTERVAL = 30000;
-
-    let busy = false;
-    let lastSuccessfulUpdate = null;
-
-    async function get(path) {
-        const response = await fetch(API + path, {
-            signal: AbortSignal.timeout(12000)
-        });
-
-        if (!response.ok) {
-            throw new Error("HTTP " + response.status);
-        }
-
-        return response.json();
-    }
-
-    async function refreshLiveData() {
-        if (busy) return;
-
-        busy = true;
-        $("refreshLive").disabled = true;
-
-        if (!lastSuccessfulUpdate) {
-            $("liveStatus").textContent =
-                "Connecting to TfL live network...";
-        }
-
-        try {
-            const [status, arrivals] = await Promise.all([
-                get("Line/piccadilly/Status"),
-                get("Line/piccadilly/Arrivals")
-            ]);
-
-            const stations = FlowEngine.stations;
-
-            const rows = arrivals
-                .filter(train =>
-                    stations.some(station =>
-                        train.stationName === station + " Underground Station" ||
-                        train.stationName === station
-                    ) &&
-                    /eastbound/i.test(train.platformName || "")
-                )
-                .sort((a, b) =>
-                    a.timeToStation - b.timeToStation
-                )
-                .slice(0, 8);
-
-            lastSuccessfulUpdate = new Date();
-
-            const lineStatus = status[0]?.lineStatuses
-                ?.map(item => item.statusSeverityDescription)
-                .join(" · ") || "Status unavailable";
-
-            $("liveStatus").textContent =
-                "LIVE TfL DATA · " +
-                lineStatus +
-                " · Updated " +
-                lastSuccessfulUpdate.toLocaleTimeString("en-GB");
-
-            $("liveArrivals").replaceChildren();
-
-            if (!rows.length) {
-                $("liveArrivals").textContent =
-                    "No matching eastbound arrivals.";
-            }
-
-            for (const train of rows) {
-                const row = document.createElement("div");
-
-                const minutes = Math.max(
-                    0,
-                    Math.ceil(train.timeToStation / 60)
-                );
-
-                row.textContent =
-                    `${train.stationName} · ` +
-                    `${train.destinationName || "Unknown destination"} · ` +
-                    `${minutes} min`;
-
-                $("liveArrivals").append(row);
-            }
-
-        } catch (error) {
-            $("liveStatus").textContent = lastSuccessfulUpdate
-                ? "OFFLINE · Cached predictions · Last updated " +
-                  lastSuccessfulUpdate.toLocaleTimeString("en-GB")
-                : "TfL feed unavailable · Simulation remains active";
-
-            console.warn("TfL API:", error.message);
-
-        } finally {
-            busy = false;
-            $("refreshLive").disabled = false;
-        }
-    }
-
-    $("refreshLive").onclick = refreshLiveData;
-
-    // Initial connection
-    refreshLiveData();
-
-    // Automatic refresh every 30 seconds
-    setInterval(() => {
-        if (!document.hidden) {
-            refreshLiveData();
-        }
-    }, REFRESH_INTERVAL);
-
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) {
-            refreshLiveData();
-        }
-    });
-
+(()=>{
+ const $=id=>document.getElementById(id), H=FlowHybrid;
+ let busy=false, received=null, arrivals=[], prediction=null, vehicle=null, mode='research', finished=false, lastAttempt=0, error='';
+ $('liveStation').replaceChildren(...E.stations.map((n,i)=>{const o=document.createElement('option');o.value=i;o.textContent=n;return o}));
+ $('liveStation').value='3';
+ function controls(){let live=mode==='live';$('liveStation').disabled=!live;$('liveStart').disabled=!live;$('speed').disabled=live;if(live)$('speed').value='1'}
+ function setWaiting(text){smart.liveWaiting=true;base.liveWaiting=true;$('hybridStatus').textContent=text;render();$('guidance').textContent='Live trial waiting — no new guidance.';$('phase').textContent='Awaiting fresh prediction';}
+ function start(){prediction=null;vehicle=null;finished=false;smart=E.make();base=E.make();for(const s of [smart,base]){s.station=+$('liveStation').value;s.liveTrial=true;s.liveWaiting=true;s.eta=0;}running=true;$('play').textContent='Pause';setWaiting('Waiting for an eastbound arrival prediction…');if(H.fresh(received)&&!error)accept();refresh();}
+ function accept(){if(mode!=='live'||finished||smart.phase!=='Approaching')return;let a=H.select(arrivals,E.stations[smart.station],Date.now(),vehicle);if(!a){prediction=null;setWaiting(vehicle?'Tracked train prediction unavailable · restart to select another train.':'No matching eastbound prediction · waiting.');return;}prediction=a;vehicle=a.vehicleId;smart.liveWaiting=base.liveWaiting=false;smart.eta=base.eta=H.eta(a);render();}
+ async function get(path){const r=await fetch('https://api.tfl.gov.uk/'+path,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+ async function refresh(){if(busy||Date.now()-lastAttempt<15000)return;busy=true;lastAttempt=Date.now();$('refreshLive').disabled=true;try{let [status,rows]=await Promise.all([get('Line/piccadilly/Status'),get('Line/piccadilly/Arrivals')]);if(!Array.isArray(rows)||!Array.isArray(status))throw Error('Unexpected response');arrivals=rows;received=Date.now();error='';$('liveStatus').textContent='LIVE TfL DATA · '+(status[0]?.lineStatuses?.map(x=>x.statusSeverityDescription).join(' · ')||'Status unavailable')+' · Updated '+new Date(received).toLocaleTimeString('en-GB');$('liveArrivals').replaceChildren();let list=rows.filter(a=>E.stations.some(n=>[n,n+' Underground Station'].includes(a.stationName))&&/eastbound/i.test(a.platformName||'')).sort((a,b)=>a.timeToStation-b.timeToStation).slice(0,8);for(const a of list){let d=document.createElement('div');d.textContent=`${a.stationName} · ${a.destinationName||'Unknown destination'} · ${Math.max(0,Math.ceil(a.timeToStation/60))} min`; $('liveArrivals').append(d)}if(!list.length)$('liveArrivals').textContent='No matching eastbound arrivals.';accept()}catch(e){error=e.message;$('liveStatus').textContent=received?'OFFLINE · Cached predictions · Last updated '+new Date(received).toLocaleTimeString('en-GB'):'TfL unavailable · Research mode remains active';if(mode==='live'&&smart.phase==='Approaching')setWaiting('TfL unavailable · live approach paused.');}finally{busy=false;$('refreshLive').disabled=false}}
+ function tick(){if(finished)return;if(!running){$('hybridStatus').textContent='Live trial paused · resume to follow the current prediction.';return}if(smart.phase==='Approaching'){if(error||!prediction||!H.fresh(received)){setWaiting('Waiting for fresh TfL prediction · live approach paused.');return}let seconds=H.eta(prediction);smart.liveWaiting=base.liveWaiting=false;smart.eta=base.eta=Math.max(1,seconds);$('hybridStatus').textContent=`TfL predicted train ${vehicle} · ${seconds}s to ${E.stations[smart.station]} · occupancy simulated · updated ${new Date(received).toLocaleTimeString('en-GB')}`; // engine decrements by one; hold boarding until prediction actually reaches zero
+ if(seconds===1){smart.eta=base.eta=2;}
+ }else $('hybridStatus').textContent='Predicted arrival reached · simulated boarding / departure (not confirmed by TfL).';
+ let o=options();E.step(smart,o);E.step(base,{...o,guided:false});if(smart.phase==='Approaching'&&prediction)smart.eta=base.eta=H.eta(prediction);render();if(smart.phase==='Complete'){finished=true;$('hybridStatus').textContent='Live trial complete · single station · restart to select next prediction.'}}
+ $('runMode').onchange=()=>{mode=$('runMode').value;controls();if(mode==='live')start();else{prediction=null;vehicle=null;finished=false;$('speed').value='3';reset();$('hybridStatus').textContent='Controlled research experiment · synthetic timing.'}};
+ $('liveStart').onclick=start;$('liveStation').onchange=start;$('refreshLive').onclick=refresh;window.FlowLive={active:()=>mode==='live',start,tick};controls();refresh();setInterval(()=>{if(!document.hidden||mode==='live')refresh()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 })();
