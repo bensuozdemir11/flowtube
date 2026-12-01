@@ -1,0 +1,1 @@
+(()=>{function publish(){try{if(typeof smart==='undefined'||!smart)return;localStorage.setItem(FlowDisplay.KEY,JSON.stringify(FlowDisplay.snapshot(smart,options(),running,E)));}catch(e){console.warn('Passenger display:',e.message)}}publish();setInterval(publish,1000);})();
